@@ -1,5 +1,6 @@
 package com.codeid.lostfoundkampus.utils;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -18,11 +19,29 @@ public class ContactUtils {
 
     public static void openWhatsApp(Context context, String phone) {
         String wa = ValidationUtils.normalizePhoneForWa(phone);
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + wa));
-        if (intent.resolveActivity(context.getPackageManager()) != null) {
-            context.startActivity(intent);
-        } else {
+        if (wa.isEmpty()) {
+            Toast.makeText(context, "Nomor WhatsApp tidak tersedia", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Uri uri = Uri.parse("https://wa.me/" + wa);
+        if (startDirect(context, uri, "com.whatsapp")) return;
+        if (startDirect(context, uri, "com.whatsapp.w4b")) return;
+        try {
+            context.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (ActivityNotFoundException e) {
             Toast.makeText(context, "WhatsApp tidak tersedia", Toast.LENGTH_SHORT).show();
         }
     }
+
+    private static boolean startDirect(Context context, Uri uri, String packageName) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+        intent.setPackage(packageName);
+        try {
+            context.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
 }
+

@@ -55,7 +55,7 @@ public class MyReportsFragment extends Fragment {
 
     private void loadData() {
         if (!isAdded()) return;
-        int userId = new SessionManager(requireContext()).getUserId();
+        String userId = new SessionManager(requireContext()).getUserId();
         executor.execute(() -> {
             List<Report> list = new ReportRepository(requireContext().getApplicationContext()).getByUser(userId);
             if (!isAdded()) return;

@@ -112,7 +112,7 @@ public class DetailReportActivity extends AppCompatActivity {
         tvStatus.setTextColor(Color.parseColor(fg));
         tvStatus.getBackground().setTint(Color.parseColor(bg));
 
-        boolean isOwner = r.getIdPengguna() == session.getUserId();
+        boolean isOwner = r.getIdPengguna().equals(session.getUserId());
         layoutOwnerActions.setVisibility(isOwner ? View.VISIBLE : View.GONE);
         btnHapus.setVisibility(isOwner ? View.VISIBLE : View.GONE);
 

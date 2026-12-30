@@ -48,16 +48,21 @@ public class ImageUtils {
 
     public static Bitmap loadBitmap(String path, int maxDim) {
         if (path == null) return null;
-        if (ApiClient.isRemote(path)) {
-            Bitmap bmp = ApiClient.downloadBitmap(path);
-            if (bmp == null) return null;
-            int w = bmp.getWidth(), h = bmp.getHeight();
-            int largest = Math.max(w, h);
-            if (largest <= maxDim) return bmp;
-            float scale = (float) maxDim / largest;
-            Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.round(w * scale), Math.round(h * scale), true);
-            if (scaled != bmp) bmp.recycle();
-            return scaled;
+        if (!path.startsWith("/")) {
+            try {
+                byte[] data = SupabaseClient.download(
+                        "/storage/v1/object/authenticated/foto-barang/" + path);
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                int s = 1;
+                while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= maxDim) s *= 2;
+                o = new BitmapFactory.Options();
+                o.inSampleSize = s;
+                return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            } catch (IOException e) {
+                return null;
+            }
         }
         File f = new File(path);
         if (!f.exists()) return null;
@@ -73,7 +78,7 @@ public class ImageUtils {
     }
 
     public static void deleteImageFile(String path) {
-        if (path == null || ApiClient.isRemote(path)) return;
+        if (path == null || !path.startsWith("/")) return;
         File f = new File(path);
         if (f.exists()) f.delete();
     }

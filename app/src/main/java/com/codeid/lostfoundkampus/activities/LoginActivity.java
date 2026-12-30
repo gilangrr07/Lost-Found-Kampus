@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
+
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.codeid.lostfoundkampus.R;
@@ -43,18 +45,22 @@ public class LoginActivity extends AppCompatActivity {
         if (ValidationUtils.isEmpty(password)) { etPassword.setError("Password wajib diisi"); return; }
 
         executor.execute(() -> {
-            User user = new UserRepository(getApplicationContext()).login(idKampus, password);
-            runOnUiThread(() -> {
-                if (user == null) {
-                    Toast.makeText(this, "ID Kampus atau password salah", Toast.LENGTH_SHORT).show();
-                } else {
-                    new SessionManager(this).createSession(user.getId(), user.getNamaLengkap(), user.getIdKampus(), user.getNoHp());
-                    Intent i = new Intent(this, MainActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                    startActivity(i);
-                    finish();
-                }
-            });
+            try {
+                User user = new UserRepository(getApplicationContext()).login(idKampus, password);
+                runOnUiThread(() -> {
+                    if (user == null) {
+                        Toast.makeText(this, "ID Kampus atau password salah", Toast.LENGTH_SHORT).show();
+                    } else {
+                        new SessionManager(this).createSession(user.getId(), user.getNamaLengkap(), user.getIdKampus(), user.getNoHp());
+                        Intent i = new Intent(this, MainActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        startActivity(i);
+                        finish();
+                    }
+                });
+            } catch (IOException e) {
+                runOnUiThread(() -> Toast.makeText(this, "Tidak dapat terhubung ke server", Toast.LENGTH_SHORT).show());
+            }
         });
     }
 

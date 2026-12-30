@@ -23,7 +23,7 @@ import java.util.Map;
 
 public class ApiClient {
     // Emulator: 10.0.2.2, HP fisik (satu WiFi): ganti ke IP PC, mis. http://192.168.1.5/lostfound_api/
-    public static final String BASE_URL = "http://192.168.1.4/lostfound_api/";
+    public static final String BASE_URL = "http://192.168.1.26/lostfound_api/";
 
     public static JSONObject postJson(String endpoint, JSONObject body) throws IOException, JSONException {
         HttpURLConnection conn = (HttpURLConnection) new URL(BASE_URL + endpoint).openConnection();

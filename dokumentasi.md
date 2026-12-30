@@ -1,577 +1,464 @@
 # Dokumentasi Aplikasi Lost & Found Kampus
 
-Dokumentasi teknis aplikasi Android **Lost & Found Kampus** berdasarkan isi repository. Ditujukan untuk mahasiswa/pengembang yang ingin memahami struktur project, fungsi setiap file, alur data, dan potongan kode penting.
-
-> Panduan instalasi/clone/XAMPP ada di `tutroial.md`.
+Dokumentasi teknis berdasarkan isi kode aktual di repository. Fokus pada **cara kerja kode**: cara koneksi ke Supabase, alur navigasi layar, alur data, dan bagian kode penting.
 
 ---
 
-## 1. Informasi Umum
+## 1. Ringkasan Proyek
 
 | Item | Nilai |
 | --- | --- |
 | Nama aplikasi | Lost & Found Kampus |
-| Repository | `https://github.com/gilangrr07/Lost-Found-Kampus.git` |
-| Branch utama | `master` |
-| Package aktual | `com.codeid.lostfoundkampus` |
-| Bahasa aplikasi | Java |
-| Layout | XML |
-| Minimum SDK | 24 (Android 7.0 Nougat) |
-| Target/compile SDK | 37 |
-| Gradle wrapper | 9.6.0 |
-| Android Gradle Plugin | 9.4.1 |
-| Pola arsitektur | Activity/Fragment + Repository + Model + Utils |
-| Penyimpanan data | REST API (JSON) ke server XAMPP; sesi login di `SharedPreferences` |
-| Fitur utama | Registrasi/login, lapor barang hilang/ditemukan, foto, pencarian, detail, hubungi pelapor (Telepon/WhatsApp), kelola laporan |
+| Package | `com.codeid.lostfoundkampus` |
+| Bahasa / UI | Java + XML (Material Components) |
+| Min / Target / Compile SDK | 24 / 37 / 37 |
+| Arsitektur | Activity + Fragment + Repository + Model + Utils |
+| Backend aktif | **Supabase** (Auth, PostgREST, Storage, RPC) |
+| Sesi | Profil lokal (`SharedPreferences`) + token Supabase terenkripsi (Android Keystore) |
+| Build config | `SUPABASE_URL` dan `SUPABASE_PUBLISHABLE_KEY` dibaca dari `local.properties` |
 
-Catatan: file `PRD Lost & Found Kampus.md` menyebut paket `com.codeid.myapplication` dan SQLite lokal. Implementasi saat ini sudah memakai package `com.codeid.lostfoundkampus` dan API jarak jauh. `DatabaseHelper.java` masih ada sebagai basis kode lama, tetapi tidak dipakai oleh jalur data aktif.
+Catatan: `ApiClient.java`, `DatabaseHelper.java`, dan `PasswordUtils.java` masih ada sebagai sisa/legacy, tetapi **tidak dipakai** oleh alur data aktif.
 
 ---
 
-## 2. Arsitektur dan Alur Data
+## 2. Cara Menyambungkan Aplikasi ke Supabase
 
-```mermaid
-flowchart LR
-  UI[Activity / Fragment] -->|ExecutorService| REPO[Repository]
-  REPO --> JSON[JSON request]
-  JSON --> API[ApiClient - HttpURLConnection]
-  API --> PHP[PHP API di XAMPP]
-  PHP --> DB[(MySQL lostfound_db)]
-  PHP -->|JSON response| API
-  API --> REPO
-  REPO --> MODEL[Report / User]
-  MODEL --> UI
-  SESSION[SessionManager - SharedPreferences] --> UI
+### 2.1 Menaruh kredensial (tidak di-commit)
+
+Kredensial disimpan di `local.properties` (file ini di-ignore Git):
+
+```properties
+SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 ```
 
-Karakteristik penting:
+### 2.2 Kredensial masuk ke `BuildConfig`
 
-1. Semua request HTTP berada di `ApiClient` memakai `HttpURLConnection` bawaan Android (tanpa library jaringan tambahan).
-2. `ReportRepository` dan `UserRepository` mengubah JSON menjadi objek `Report`/`User`.
-3. Activity/Fragment menjalankan operasi jaringan di `ExecutorService`, lalu memperbarui UI lewat `runOnUiThread`/`Handler`.
-4. Sesi login disimpan lokal melalui `SharedPreferences`, bukan token server.
-5. Tidak ada permission runtime: kamera memakai `TakePicture` + `FileProvider`, galeri memakai photo picker, telepon/WA memakai `ACTION_DIAL`/`ACTION_VIEW`.
+`app/build.gradle.kts` membaca `local.properties` lalu membuat field `BuildConfig`:
 
----
+```kotlin
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
 
-## 3. Struktur Project
-
-```text
-LostFoundKampus/
-├── .gitignore                         # Mengabaikan .idea/, *.zip, build, local.properties
-├── build.gradle.kts                   # Root build file (plugin dideklarasikan tapi tidak diterapkan)
-├── settings.gradle.kts                # Nama root project + modul :app
-├── gradle.properties                  # Properti Gradle
-├── gradle/
-│   ├── libs.versions.toml             # Versi AGP & dependency (version catalog)
-│   ├── gradle-daemon-jvm.properties
-│   └── wrapper/
-│       ├── gradle-wrapper.jar
-│       └── gradle-wrapper.properties  # Gradle 9.6.0
-├── gradlew / gradlew.bat              # Gradle wrapper
-├── PRD Lost & Found Kampus.md         # Dokumen produk (referensi)
-├── tutroial.md                        # Tutorial clone → XAMPP → database
-├── dokumentasi.md                     # Dokumentasi teknis ini
-└── app/
-    ├── .gitignore                     # /build
-    ├── build.gradle.kts               # Konfigurasi modul aplikasi
-    └── src/
-        ├── androidTest/java/.../ExampleInstrumentedTest.java
-        ├── test/java/.../ExampleUnitTest.java
-        └── main/
-            ├── AndroidManifest.xml
-            ├── keepRules/rules.keep
-            ├── java/com/codeid/lostfoundkampus/
-            │   ├── activities/
-            │   │   ├── SplashActivity.java
-            │   │   ├── LoginActivity.java
-            │   │   ├── RegisterActivity.java
-            │   │   ├── MainActivity.java
-            │   │   ├── AddEditReportActivity.java
-            │   │   ├── DetailReportActivity.java
-            │   │   └── SearchActivity.java
-            │   ├── fragments/
-            │   │   ├── HomeFragment.java
-            │   │   ├── MyReportsFragment.java
-            │   │   └── InfoFragment.java
-            │   ├── adapters/
-            │   │   └── ReportAdapter.java
-            │   ├── models/
-            │   │   ├── Report.java
-            │   │   └── User.java
-            │   ├── database/
-            │   │   ├── DatabaseHelper.java
-            │   │   ├── ReportRepository.java
-            │   │   └── UserRepository.java
-            │   └── utils/
-            │       ├── ApiClient.java
-            │       ├── ContactUtils.java
-            │       ├── DateUtils.java
-            │       ├── ImageUtils.java
-            │       ├── PasswordUtils.java
-            │       ├── SessionManager.java
-            │       └── ValidationUtils.java
-            └── res/
-                ├── layout/            # 11 file layout
-                ├── values/            # colors, strings, themes, dimens
-                ├── values-night/      # themes.xml
-                ├── xml/               # file_paths, backup_rules, data_extraction_rules
-                ├── menu/              # bottom_nav_menu.xml
-                ├── drawable/          # bg_badge, placeholder, launcher
-                └── mipmap-*/          # ikon aplikasi
+defaultConfig {
+    // ...
+    buildConfigField("String", "SUPABASE_URL",
+        "\"${localProps.getProperty("SUPABASE_URL", "")}\"")
+    buildConfigField("String", "SUPABASE_KEY",
+        "\"${localProps.getProperty("SUPABASE_PUBLISHABLE_KEY", "")}\"")
+}
+buildFeatures { buildConfig = true }
 ```
 
-File yang **tidak ikut di Git** (sesuai `.gitignore`): folder `.idea/`, file `local.properties`, arsip `*.zip` (termasuk `stitch_campus_lost_found_ui.zip`), folder `build/`, dan `.gradle/`.
+Artinya nilai URL/key bukan hardcode di source Java, tapi diinjeksikan saat build.
 
----
+### 2.3 Inisialisasi saat aplikasi start
 
-## 4. Fungsi Setiap File
+`AndroidManifest.xml` mendaftarkan class Application:
 
-### 4.1 File build dan konfigurasi
-
-| File | Fungsi |
-| --- | --- |
-| `settings.gradle.kts` | Mendefinisikan `rootProject.name = "LostFoundKampus"` dan menyertakan modul `:app`; mengatur repositori `google()` dan `mavenCentral()`. |
-| `build.gradle.kts` (root) | Mendeklarasikan plugin Android tanpa menerapkannya ke root. |
-| `app/build.gradle.kts` | Mengatur namespace, `applicationId`, min/target SDK, Java 11, build type release, dan dependency AppCompat/Material/RecyclerView/Activity KTX. |
-| `gradle/libs.versions.toml` | Version catalog: AGP 9.4.1, JUnit 4.13.2, Espresso 3.7.0, AppCompat 1.8.0, Material 1.14.0, Activity KTX 1.13.0, ConstraintLayout 2.2.2, RecyclerView 1.4.0. |
-| `gradle/wrapper/gradle-wrapper.properties` | Menentukan distribusi Gradle 9.6.0 beserta hash keamanan. |
-| `app/src/main/AndroidManifest.xml` | Mendeklarasikan `INTERNET`, `usesCleartextTraffic`, `FileProvider`, dan seluruh Activity. Tidak ada permission kamera/lokasi/telepon. |
-| `app/src/main/keepRules/rules.keep` | Aturan keep untuk R8 bila optimasi aktif (saat ini `enable = false`). |
-
-### 4.2 Activities
-
-| File | Fungsi utama |
-| --- | --- |
-| `SplashActivity.java` | Menampilkan splash ±1,2 detik, lalu memilih `MainActivity` jika `SessionManager.isLoggedIn()` atau `LoginActivity` jika belum. |
-| `LoginActivity.java` | Validasi field kosong, memanggil `UserRepository.login()` di background, menyimpan sesi, lalu membuka `MainActivity` dengan flag `CLEAR_TASK`. |
-| `RegisterActivity.java` | Validasi ID Kampus (5–20 alfanumerik), nama, HP, password ≥6, konfirmasi sama; memanggil `UserRepository.register()`. |
-| `MainActivity.java` | Host `BottomNavigationView` (Beranda / Laporan Saya / Info) dan mengganti Fragment di `fragmentContainer`. |
-| `AddEditReportActivity.java` | Form tambah/edit laporan: radio jenis, field teks, DatePicker, kamera, galeri, preview foto, validasi, simpan via `ReportRepository`. |
-| `DetailReportActivity.java` | Menampilkan detail laporan, badge jenis/status, foto, tombol Hubungi Pelapor, Edit, Hapus, Ubah Status (hanya untuk pemilik). |
-| `SearchActivity.java` | Pencarian dengan debounce 300 ms + chip filter (Semua/Hilang/Ditemukan), menampilkan hasil atau empty state. |
-
-### 4.3 Fragments
-
-| File | Fungsi utama |
-| --- | --- |
-| `HomeFragment.java` | Daftar laporan dari `getAll(filter)` dengan tab Semua/Hilang/Ditemukan, FAB tambah laporan, dan pintu ke halaman pencarian. |
-| `MyReportsFragment.java` | Daftar laporan milik pengguna yang login melalui `getByUser(userId)`. |
-| `InfoFragment.java` | Menampilkan nama, ID Kampus, no HP, versi aplikasi, dan tombol logout. |
-
-### 4.4 Adapter, Model, Database, Utils
-
-| File | Fungsi utama |
-| --- | --- |
-| `ReportAdapter.java` | `RecyclerView.Adapter` untuk kartu laporan; mengikat teks, badge warna, thumbnail (thread pool 2), dan klik item ke `DetailReportActivity`. |
-| `Report.java` | Model laporan + konstanta `HILANG`, `DITEMUKAN`, `AKTIF`, `DIKEMBALIKAN`. |
-| `User.java` | Model akun pengguna (id, ID kampus, nama, HP, hash, salt, tanggal daftar). |
-| `DatabaseHelper.java` | `SQLiteOpenHelper` berisi DDL tabel `pengguna` dan `laporan` (**legacy**, tidak dipanggil jalur aktif). |
-| `ReportRepository.java` | CRUD laporan via API, pencarian, upload foto, dan mapping JSON ↔ `Report`. |
-| `UserRepository.java` | Registrasi dan login via API, mapping data user dari JSON. |
-| `ApiClient.java` | `BASE_URL`, `postJson()`, `get()`, `postMultipart()`, `downloadBitmap()`, `enc()`, `isRemote()`. |
-| `ContactUtils.java` | Membuka dialer telepon (`ACTION_DIAL`) dan WhatsApp langsung (`ACTION_VIEW` + `setPackage`). |
-| `SessionManager.java` | Menyimpan/membaca/menghapus sesi di `SharedPreferences` `lostfound_session`. |
-| `ValidationUtils.java` | Validasi ID Kampus, nomor HP, normalisasi nomor untuk WhatsApp, dan pengecekan empty. |
-| `ImageUtils.java` | Menyalin foto ke penyimpanan privat, kompresi JPEG 1024 px/82%, load bitmap lokal/URL, hapus file lokal. |
-| `DateUtils.java` | Konversi `yyyy-MM-dd` ↔ tampilan `dd MMM yyyy` (locale `id`) dan `todayIso()`. |
-| `PasswordUtils.java` | PBKDF2WithHmacSHA1 + salt Base64 (**legacy**, tidak dipakai jalur API saat ini). |
-
-### 4.5 Resource dan layout
-
-| File | Dipakai oleh / Fungsi |
-| --- | --- |
-| `activity_splash.xml` | Tampilan awal SplashActivity. |
-| `activity_login.xml`, `activity_register.xml` | Form masuk dan daftar. |
-| `activity_main.xml` | Container Fragment + `BottomNavigationView`. |
-| `fragment_home.xml` | Header, kolom pencarian, `TabLayout`, RecyclerView, FAB. |
-| `fragment_my_reports.xml` | RecyclerView laporan sendiri + empty state. |
-| `fragment_info.xml` | Profil singkat + tombol Keluar. |
-| `activity_add_edit_report.xml` | Form laporan + preview foto. |
-| `activity_detail_report.xml` | Detail laporan + tombol aksi. |
-| `activity_search.xml` | EditText pencarian, `ChipGroup` filter, RecyclerView hasil. |
-| `item_report.xml` | Kartu satu laporan di RecyclerView. |
-| `bottom_nav_menu.xml` | Menu navigasi bawah: `nav_home`, `nav_my_reports`, `nav_info`. |
-| `file_paths.xml` | Konfigurasi `FileProvider` untuk URI kamera. |
-| `colors.xml`, `strings.xml`, `themes.xml`, `dimens.xml` | Warna (#1E3A8A, #F59E0B, dll.), teks UI, tema Material, dan ukuran. |
-| `drawable/bg_badge.xml`, `bg_image_placeholder.xml` | Background badge status/jenis dan placeholder foto. |
-| `mipmap-*/ic_launcher*` | Ikon aplikasi. |
-
-### 4.6 Test
-
-| File | Fungsi |
-| --- | --- |
-| `ExampleUnitTest.java` | Contoh unit test JUnit lokal. |
-| `ExampleInstrumentedTest.java` | Contoh instrumented test dengan Espresso. |
-
----
-
-## 5. Alur Fitur Utama
-
-### 5.1 Registrasi → Login → Splash
-
-```text
-RegisterActivity
-  → validasi lokal
-  → UserRepository.register() → POST register.php
-  → sukses → kembali ke LoginActivity
-
-LoginActivity
-  → UserRepository.login() → POST login.php
-  → sukses → SessionManager.createSession(...)
-  → MainActivity
-
-SplashActivity (pembukaan berikutnya)
-  → isLoggedIn() ? MainActivity : LoginActivity
+```xml
+<application android:name=".LostFoundApp" ...>
 ```
 
-### 5.2 Beranda dan pencarian
-
-```text
-HomeFragment.onResume()
-  → ReportRepository.getAll(filter)
-  → GET laporan_list.php?jenis=...
-  → ReportAdapter.setItems()
-  → klik kartu → DetailReportActivity
-
-SearchActivity
-  → TextWatcher/ChipGroup → debounce 300 ms
-  → ReportRepository.search(keyword, filter)
-  → GET laporan_list.php?jenis=...&q=...
-```
-
-### 5.3 Tambah/edit laporan
-
-```text
-AddEditReportActivity
-  → isi form + pilih tanggal
-  → kamera (TakePicture + FileProvider) atau galeri (PickVisualMedia)
-  → ImageUtils.copyToPrivateStorage()
-  → validasi
-  → ReportRepository.insert()/update()
-  → upload_foto.php bila foto lokal
-  → laporan_add.php / laporan_update.php
-```
-
-Saat edit, aplikasi menolak laporan yang `id_pengguna`-nya berbeda dengan sesi.
-
-### 5.4 Detail dan Hubungi Pelapor
-
-```text
-DetailReportActivity
-  → GET laporan_detail.php?id=...
-  → tampilkan data + badge + foto
-
-klik "Hubungi Pelapor"
-  → AlertDialog: Telepon / WhatsApp
-  → Telepon: ACTION_DIAL "tel:<nomor>"
-  → WhatsApp: ACTION_VIEW "https://wa.me/<62...>" + setPackage("com.whatsapp")
-```
-
-### 5.5 Kelola laporan & logout
-
-```text
-MyReportsFragment → GET laporan_list.php?id_pengguna=<sesi>
-DetailReportActivity → Update status / Hapus (id_pengguna ikut dikirim, diverifikasi server)
-InfoFragment → SessionManager.logout() → LoginActivity (CLEAR_TASK)
-```
-
----
-
-## 6. Kode Penting
-
-### 6.1 `ApiClient` — pusat HTTP
+`LostFoundApp.java` menginisialisasi client sekali saat proses app dibuat:
 
 ```java
-public static final String BASE_URL = "http://192.168.1.4/lostfound_api/";
-
-public static JSONObject postJson(String endpoint, JSONObject body) throws IOException, JSONException {
-    HttpURLConnection conn = (HttpURLConnection) new URL(BASE_URL + endpoint).openConnection();
-    conn.setRequestMethod("POST");
-    conn.setConnectTimeout(15000);
-    conn.setReadTimeout(15000);
-    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-    conn.setDoOutput(true);
-    try (OutputStream os = conn.getOutputStream();
-         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(os, "UTF-8"))) {
-        writer.write(body.toString());
+public class LostFoundApp extends Application {
+    @Override public void onCreate() {
+        super.onCreate();
+        SupabaseClient.init(this); // simpan Application context + siapkan TokenStore
     }
-    return readResponse(conn);
 }
 ```
 
-`BASE_URL` harus disesuaikan: `http://10.0.2.2/lostfound_api/` untuk emulator, atau IP PC untuk HP fisik.
+### 2.4 `SupabaseClient` — pusat semua request HTTP
 
-### 6.2 `UserRepository` — registrasi & login
+Semua komunikasi ke Supabase lewat `utils/SupabaseClient.java` (pakai `HttpURLConnection` bawaan Android).
+
+- Base URL: `BuildConfig.SUPABASE_URL + path`
+- Header wajib: `apikey: <SUPABASE_KEY>`
+- Request terautentikasi menambah: `Authorization: Bearer <access_token>`
+- Body JSON dikirim UTF-8; response error diparse menjadi `SupabaseException(status, errorCode, message)`.
 
 ```java
-body.put("id_kampus", idKampus.trim());
+private static Result raw(String method, String path, String type, byte[] body,
+                          String prefer, String token) throws IOException {
+    HttpURLConnection c = (HttpURLConnection)
+            new URL(BuildConfig.SUPABASE_URL + path).openConnection();
+    c.setRequestMethod(method);
+    c.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY);
+    if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+    if (prefer != null) c.setRequestProperty("Prefer", prefer); // mis. return=representation
+    if (body != null) { /* tulis body */ }
+    // baca response / error stream -> Result{code, body}
+}
+```
+
+Method yang dipakai repository:
+- `publicPost(path, body)` : POST tanpa token user (untuk signup/login Auth).
+- `send(method, path, body, prefer)` : request JSON dengan token user (PostgREST/RPC).
+- `upload(path, data, mime)` : upload byte ke Storage.
+- `download(path)` : ambil byte dari Storage.
+
+### 2.5 Token, refresh otomatis, dan logout paksa
+
+Token disimpan terenkripsi oleh `TokenStore` (AES-GCM, key di Android Keystore, file pref `lostfound_token`).
+
+```java
+private static Result authed(... ) throws IOException {
+    JSONObject s = store.get();
+    if (s == null) throw expired();
+    String token = s.optString("access_token");
+    if (System.currentTimeMillis() / 1000 > s.optLong("expires_at") - 60) {
+        token = refresh(token); // refresh jika hampir expired
+    }
+    Result r = raw(method, path, type, body, prefer, token);
+    if (r.code == 401) r = raw(..., refresh(token)); // retry sekali saat 401
+    return check(r);
+}
+```
+
+`refresh()` disinkronkan (`synchronized`) agar refresh token tidak dipakai balapan. Jika refresh gagal (400/401/403), sesi lokal dibersihkan dan user dilempar ke `LoginActivity`:
+
+```java
+private static SupabaseException expired() {
+    new SessionManager(app).clearLocal();
+    new Handler(Looper.getMainLooper()).post(() -> {
+        Toast.makeText(app, "Sesi berakhir, silakan login lagi", Toast.LENGTH_SHORT).show();
+        app.startActivity(new Intent(app, LoginActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    });
+    return new SupabaseException(401, "session_expired", "Sesi berakhir");
+}
+```
+
+---
+
+## 3. Alur Navigasi & Autentikasi
+
+### 3.1 Splash → penentu arah
+
+`SplashActivity` menunda 1,2 detik lalu mengecek sesi:
+
+```java
+SessionManager session = new SessionManager(this);
+new Handler(Looper.getMainLooper()).postDelayed(() -> {
+    if (session.isLoggedIn()) {
+        startActivity(new Intent(this, MainActivity.class));
+    } else {
+        startActivity(new Intent(this, LoginActivity.class));
+    }
+    finish();
+}, 1200);
+```
+
+`SessionManager.isLoggedIn()` mengembalikan `true` hanya jika flag login ada, `userId` tidak kosong, dan token akses ada di `TokenStore`.
+
+### 3.2 Pindah dari Login ke Register (dan balik)
+
+Ini alur navigasi yang dipakai:
+
+```java
+// LoginActivity.java
+TextView tvGoRegister = findViewById(R.id.tvGoRegister);
+tvGoRegister.setOnClickListener(v ->
+        startActivity(new Intent(this, RegisterActivity.class)));
+```
+
+- Tombol "Daftar" di login **membuka** `RegisterActivity` dengan `startActivity` (Login tetap di back stack).
+- Di `RegisterActivity`, tombol "Sudah punya akun / masuk" memanggil `finish()` sehingga kembali ke Login yang sebelumnya:
+
+```java
+// RegisterActivity.java
+TextView tvGoLogin = findViewById(R.id.tvGoLogin);
+tvGoLogin.setOnClickListener(v -> finish());
+```
+
+- Saat registrasi berhasil, kode juga memanggil `finish()` setelah menampilkan toast, jadi user kembali ke Login untuk masuk.
+
+```java
+UserRepository.RegisterResult result = new UserRepository(getApplicationContext())
+        .register(idKampus, nama, noHp, password);
+runOnUiThread(() -> {
+    Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show();
+    if (result.success) finish(); // kembali ke LoginActivity
+});
+```
+
+### 3.3 Proses Register (kode penting)
+
+Validasi dilakukan dulu di UI (`ValidationUtils`): ID kampus 5-20 alfanumerik, nama tidak kosong, nomor HP valid, password >= 6, konfirmasi sama. Lalu jalan di background thread:
+
+```java
+executor.execute(() -> {
+    UserRepository.RegisterResult result = new UserRepository(getApplicationContext())
+            .register(idKampus, nama, noHp, password);
+    runOnUiThread(() -> { /* toast; finish() jika sukses */ });
+});
+```
+
+`UserRepository.register()` memanggil Supabase Auth signup. Karena Supabase Auth berbasis email, ID kampus diubah jadi email alias:
+
+```java
+private static final String DOMAIN = "mhs.domain-anda.id"; // ganti sesuai project
+private static String alias(String idKampus) {
+    return idKampus.trim().toLowerCase(Locale.ROOT) + "@" + DOMAIN;
+}
+
+JSONObject meta = new JSONObject();
+meta.put("id_kampus", idKampus.trim());
+meta.put("nama_lengkap", nama.trim());
+meta.put("no_hp", noHp.trim());
+JSONObject body = new JSONObject();
+body.put("email", alias(idKampus));
 body.put("password", password);
-JSONObject res = ApiClient.postJson("login.php", body);
-if (!res.optBoolean("success", false)) return null;
-JSONObject d = res.getJSONObject("data");
-return new User(
-        d.optInt("id_pengguna"),
-        d.optString("id_kampus"),
-        d.optString("nama_lengkap"),
-        d.optString("no_hp"),
-        "", "",
-        d.optLong("tanggal_daftar", 0)
-);
+body.put("data", meta); // metadata user
+SupabaseClient.publicPost("/auth/v1/signup", body);
+return new RegisterResult(true, "Registrasi berhasil");
 ```
 
-### 6.3 `ReportRepository` — query, upload, mapping
+Error `user_already_exists`/`email_exists` dipetakan ke pesan "ID Kampus sudah terdaftar...".
+
+### 3.4 Proses Login
 
 ```java
-public List<Report> search(String keyword, String jenisFilter) {
-    String jenis = (jenisFilter == null || jenisFilter.isEmpty()) ? "SEMUA" : jenisFilter;
-    String q = keyword == null ? "" : keyword.trim();
-    return list("laporan_list.php?jenis=" + ApiClient.enc(jenis) + "&q=" + ApiClient.enc(q));
-}
-
-private String ensureUploaded(String foto) {
-    if (foto == null || foto.isEmpty()) return foto;
-    if (ApiClient.isRemote(foto)) return foto;
-    File f = new File(foto);
-    if (!f.exists()) return foto;
-    JSONObject res = ApiClient.postMultipart("upload_foto.php", new HashMap<>(), "foto", f);
-    if (res.optBoolean("success", false)) {
-        String url = res.optString("url", null);
-        if (url != null && !url.isEmpty()) return url;
-    }
-    return foto;
-}
-```
-
-### 6.4 `ContactUtils` — telepon & WhatsApp langsung
-
-```java
-public static void openWhatsApp(Context context, String phone) {
-    String wa = ValidationUtils.normalizePhoneForWa(phone);
-    if (wa.isEmpty()) {
-        Toast.makeText(context, "Nomor WhatsApp tidak tersedia", Toast.LENGTH_SHORT).show();
-        return;
-    }
-    Uri uri = Uri.parse("https://wa.me/" + wa);
-    if (startDirect(context, uri, "com.whatsapp")) return;
-    if (startDirect(context, uri, "com.whatsapp.w4b")) return;
+// LoginActivity.doLogin()
+executor.execute(() -> {
     try {
-        context.startActivity(new Intent(Intent.ACTION_VIEW, uri));
-    } catch (ActivityNotFoundException e) {
-        Toast.makeText(context, "WhatsApp tidak tersedia", Toast.LENGTH_SHORT).show();
+        User user = new UserRepository(getApplicationContext()).login(idKampus, password);
+        runOnUiThread(() -> {
+            if (user == null) {
+                Toast.makeText(this, "ID Kampus atau password salah", Toast.LENGTH_SHORT).show();
+            } else {
+                new SessionManager(this).createSession(
+                        user.getId(), user.getNamaLengkap(), user.getIdKampus(), user.getNoHp());
+                Intent i = new Intent(this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(i);
+                finish();
+            }
+        });
+    } catch (IOException e) {
+        runOnUiThread(() -> Toast.makeText(this,
+                "Tidak dapat terhubung ke server", Toast.LENGTH_SHORT).show());
     }
-}
+});
+```
 
-private static boolean startDirect(Context context, Uri uri, String packageName) {
-    Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-    intent.setPackage(packageName);
-    try {
-        context.startActivity(intent);
-        return true;
-    } catch (ActivityNotFoundException e) {
-        return false;
-    }
+Di repository, login memanggil endpoint token Supabase, menyimpan sesi token, lalu mengambil profil dari tabel `pengguna`:
+
+```java
+JSONObject body = new JSONObject();
+body.put("email", alias(idKampus));
+body.put("password", password);
+JSONObject session = new JSONObject(
+        SupabaseClient.publicPost("/auth/v1/token?grant_type=password", body));
+SupabaseClient.saveSession(session); // simpan access/refresh token terenkripsi
+
+String uid = session.getJSONObject("user").getString("id");
+JSONArray rows = new JSONArray(SupabaseClient.send("GET",
+        "/rest/v1/pengguna?select=*&id_pengguna=eq." + uid, null, null));
+JSONObject d = rows.getJSONObject(0);
+return new User(uid, d.getString("id_kampus"), d.getString("nama_lengkap"),
+        d.getString("no_hp"), "", "", d.getLong("tanggal_daftar"));
+```
+
+Jika Supabase mengembalikan `invalid_credentials`, method mengembalikan `null` (bukan exception) agar UI menampilkan pesan salah password/ID.
+
+### 3.5 Logout
+
+`InfoFragment` memanggil `session.logout()` lalu membuka Login dengan flag clear task:
+
+```java
+session.logout();
+Intent i = new Intent(requireContext(), LoginActivity.class);
+i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+startActivity(i);
+```
+
+`SessionManager.logout()` menghapus pref + token lokal, lalu memanggil `SupabaseClient.revoke(accessToken)` di background (best effort).
+
+---
+
+## 4. Alur Data Laporan (Supabase)
+
+### 4.1 Ambil daftar (Beranda)
+
+`HomeFragment` memuat data di `onResume()` lewat `ExecutorService`, lalu update UI di main thread:
+
+```java
+executor.execute(() -> {
+    List<Report> list = new ReportRepository(requireContext().getApplicationContext()).getAll(filter);
+    if (!isAdded()) return;
+    requireActivity().runOnUiThread(() -> {
+        adapter.setItems(list);
+        tvEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+    });
+});
+```
+
+`ReportRepository.search()` memanggil RPC Supabase:
+
+```java
+JSONObject body = new JSONObject()
+        .put("p_jenis", jenisFilter == null || jenisFilter.isEmpty() ? "SEMUA" : jenisFilter)
+        .put("p_keyword", keyword == null ? "" : keyword.trim());
+return parse(SupabaseClient.send("POST", "/rest/v1/rpc/cari_laporan", body, null));
+```
+
+### 4.2 Pencarian
+
+`SearchActivity` memakai debounce 300 ms sebelum query:
+
+```java
+private void scheduleSearch() {
+    if (pending != null) handler.removeCallbacks(pending);
+    pending = this::doSearch;
+    handler.postDelayed(pending, 300);
 }
 ```
 
-`normalizePhoneForWa()` mengubah `0812…` menjadi `62812…`, membuang spasi, tanda hubung, dan `+`. Fallback akhir membuka browser/aplikasi default bila WA tidak terpasang. Karena memakai `startActivity` (bukan `resolveActivity`), tidak perlu mendeklarasikan `<queries>` untuk package visibility di target SDK 37.
+Filter chip menentukan `SEMUA/HILANG/DITEMUKAN`, lalu memanggil `repo.search(keyword, filter)`.
 
-### 6.5 `SessionManager` — sesi login
+### 4.3 Tambah / Edit laporan
 
-```java
-public void createSession(int userId, String nama, String idKampus, String noHp) {
-    prefs.edit()
-            .putBoolean(KEY_LOGGED_IN, true)
-            .putInt(KEY_USER_ID, userId)
-            .putString(KEY_NAMA, nama)
-            .putString(KEY_ID_KAMPUS, idKampus)
-            .putString(KEY_NO_HP, noHp)
-            .apply();
-}
-```
+Form (`AddEditReportActivity`): pilih jenis, isi data, pilih tanggal (`DatePickerDialog`), ambil foto kamera/galeri, simpan.
 
-### 6.6 `AddEditReportActivity` — kamera, galeri, simpan
+Ambil foto:
+- Kamera: `ActivityResultContracts.TakePicture()` + `FileProvider` (`content://...` dari `file_paths.xml`).
+- Galeri: `ActivityResultContracts.PickVisualMedia()`.
+
+URI foto disalin ke storage privat app dan dikompresi (`ImageUtils.copyToPrivateStorage`, max 1024px, JPEG 82%).
+
+Simpan (insert):
 
 ```java
-File file = File.createTempFile("capture_", ".jpg", dir);
-cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
-cameraLauncher.launch(cameraUri);
-
-pickMedia.launch(new PickVisualMediaRequest.Builder()
-        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
-```
-
-```java
+Report r = new Report();
+r.setJenisLaporan(jenis);
+r.setNamaBarang(nama); r.setLokasiTemu(lokasi); r.setNoHpPelapor(noHp);
+r.setDeskripsiBarang(deskripsi); r.setTanggalKejadian(tanggal);
 r.setTanggalLaporan(System.currentTimeMillis());
 r.setStatusLaporan(Report.STATUS_AKTIF);
-r.setFotoBarang(currentPhotoPath);
-r.setIdPengguna(session.getUserId());
+r.setFotoBarang(currentPhotoPath);   // path lokal sementara
+r.setIdPengguna(session.getUserId()); // UUID string user
 ok = repo.insert(r) != -1;
 ```
 
-### 6.7 `ReportAdapter` — kartu & thumbnail aman
+`ReportRepository.insert()` meng-upload foto dulu (jika path lokal), lalu POST ke PostgREST:
 
 ```java
-h.ivFoto.setImageResource(android.R.drawable.ic_menu_gallery);
-String path = r.getFotoBarang();
-h.ivFoto.setTag(path);
-if (path != null && !path.isEmpty()) {
-    imgExecutor.execute(() -> {
-        Bitmap bmp = ImageUtils.loadBitmap(path, 200);
-        mainHandler.post(() -> {
-            if (path.equals(h.ivFoto.getTag())) {
-                h.ivFoto.setImageBitmap(bmp != null ? bmp :
-                        android.R.drawable.ic_menu_report_image);
-            }
-        });
-    });
-}
+foto = ensureUploaded(r.getFotoBarang()); // upload ke Storage -> return path bucket
+JSONObject body = toJson(r, foto);
+body.put("id_pengguna", r.getIdPengguna());
+JSONArray res = new JSONArray(SupabaseClient.send(
+        "POST", "/rest/v1/laporan", body, "return=representation"));
+ImageUtils.deleteImageFile(r.getFotoBarang()); // hapus salinan lokal
 ```
 
-Pengecekan `setTag` mencegah gambar lama tampil pada baris yang didaur ulang RecyclerView.
+`ensureUploaded()` mengenali path lokal karena diawali `/`; file diupload ke bucket `foto-barang` dengan path `<userId>/<uuid>.jpg`. Jika nilai foto bukan path lokal, dianggap sudah path bucket dan tidak diupload ulang.
 
-### 6.8 `ImageUtils` — kompresi & path
+Update/delete juga diverifikasi kepemilikan (`id_pengguna` sesi / data lama) dan memakai filter query PostgREST (`?id_laporan=eq...`).
+
+### 4.4 Detail, kontak, status, hapus
+
+`DetailReportActivity` memuat laporan by id, menampilkan badge jenis/status, dan memuat foto via `ImageUtils.loadBitmap()` (background thread).
+
+Aksi pemilik saja (`layoutOwnerActions`/hapus/status/edit) ditampilkan jika `r.getIdPengguna().equals(session.getUserId())`.
+
+Kontak pelapor:
 
 ```java
-Bitmap bitmap = decodeSampled(context, sourceUri, 1024);
-bitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos);
-return outFile.getAbsolutePath();
+new AlertDialog.Builder(this)
+    .setTitle("Hubungi Pelapor")
+    .setItems(new String[]{"Telepon", "WhatsApp"}, (d, which) -> {
+        if (which == 0) ContactUtils.dialPhone(this, report.getNoHpPelapor());
+        else ContactUtils.openWhatsApp(this, report.getNoHpPelapor());
+    }).show();
 ```
 
-File disimpan di `context.getFilesDir()/report_images/`. `loadBitmap()` juga bisa mengunduh URL bila path diawali `http://` atau `https://`.
-
-### 6.9 `DatabaseHelper` — skema lama (referensi)
-
-```java
-+ R_JENIS + " TEXT NOT NULL CHECK(" + R_JENIS + " IN ('HILANG','DITEMUKAN')), "
-+ R_STATUS + " TEXT NOT NULL DEFAULT 'AKTIF' CHECK(" + R_STATUS
-  + " IN ('AKTIF','DITEMUKAN','DIKEMBALIKAN')), "
-+ "FOREIGN KEY(" + R_ID_PENGGUNA + ") REFERENCES " + TABLE_USERS + "(" + U_ID + ")"
-```
-
-Skema ini menjadi acuan SQL MySQL di `tutroial.md`.
-
-### 6.10 `ValidationUtils` — aturan input
-
-```java
-return p.matches("^(\\+62|62|0)[0-9]{8,13}$");   // HP
-
-String p = phone.trim().replace(" ", "").replace("-", "").replace("+", "");
-if (p.startsWith("0")) p = "62" + p.substring(1); // WhatsApp
-```
+- Telepon: `Intent.ACTION_DIAL` ke `tel:` (buka dialer, tidak langsung menelepon).
+- WhatsApp: coba `ACTION_VIEW` ke `https://wa.me/<nomor>` dengan package `com.whatsapp`, lalu `com.whatsapp.w4b`, lalu fallback browser. Nomor dinormalisasi (`0xxx` -> `62xxx`).
 
 ---
 
-## 7. Database dan API (Ringkasan)
-
-### 7.1 Tabel `pengguna`
-
-| Kolom | Tipe MySQL | Fungsi |
-| --- | --- | --- |
-| `id_pengguna` | INT AUTO_INCREMENT PK | ID akun, dipakai sesi & `id_pengguna` laporan |
-| `id_kampus` | VARCHAR(20) UNIQUE | NIM/NIP untuk login |
-| `nama_lengkap` | VARCHAR(100) | Nama pengguna |
-| `no_hp` | VARCHAR(20) | Diisi otomatis ke form laporan |
-| `password_hash`, `salt` | VARCHAR(255) | Disiapkan untuk hashing password |
-| `tanggal_daftar` | BIGINT | Waktu daftar (epoch milidetik) |
-
-### 7.2 Tabel `laporan`
-
-| Kolom | Tipe MySQL | Fungsi |
-| --- | --- | --- |
-| `id_laporan` | INT AUTO_INCREMENT PK | ID laporan |
-| `jenis_laporan` | ENUM('HILANG','DITEMUKAN') | Filter tab/pencarian |
-| `nama_barang`, `lokasi_temu`, `deskripsi_barang` | VARCHAR/TEXT | Informasi barang |
-| `no_hp_pelapor` | VARCHAR(20) | Kontak, dipakai telepon/WA |
-| `tanggal_kejadian` | DATE | Tanggal kejadian |
-| `tanggal_laporan` | BIGINT | Urutan terbaru |
-| `status_laporan` | ENUM('AKTIF','DITEMUKAN','DIKEMBALIKAN') | Status penyelesaian |
-| `foto_barang` | VARCHAR(500) | URL hasil upload / path lokal |
-| `id_pengguna` | INT FK | Pemilik laporan |
-
-Relasi: satu `pengguna` memiliki banyak `laporan` (1:N).
-
-### 7.3 Endpoint
-
-| Endpoint | Dipanggil dari | Method |
-| --- | --- | --- |
-| `register.php` | `UserRepository.register()` | POST JSON |
-| `login.php` | `UserRepository.login()` | POST JSON |
-| `laporan_add.php` | `ReportRepository.insert()` | POST JSON |
-| `laporan_update.php` | `ReportRepository.update()` | POST JSON |
-| `laporan_delete.php` | `ReportRepository.delete()` | POST JSON |
-| `laporan_update_status.php` | `ReportRepository.updateStatus()` | POST JSON |
-| `laporan_detail.php?id=` | `ReportRepository.getById()` | GET |
-| `laporan_list.php?jenis=&q=&id_pengguna=` | `getAll()`, `search()`, `getByUser()` | GET |
-| `upload_foto.php` | `ReportRepository.ensureUploaded()` | POST multipart |
-
-Detail request/response ada di `tutroial.md` bagian 7.
-
----
-
-## 8. Konfigurasi Build
-
-```kotlin
-android {
-    namespace = "com.codeid.lostfoundkampus"
-    defaultConfig {
-        applicationId = "com.codeid.lostfoundkampus"
-        minSdk = 24
-        targetSdk = 37
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-}
-```
-
-Perintah umum:
-
-```powershell
-.\gradlew assembleDebug     # build APK debug
-.\gradlew clean              # bersihkan output build
-.\gradlew test               # unit test lokal
-.\gradlew connectedAndroidTest  # instrumented test (butuh emulator/HP)
-```
-
----
-
-## 9. Perubahan Terbaru
-
-**Hubungi Pelapor via WhatsApp sekarang langsung membuka aplikasi WhatsApp.**
-
-Sebelumnya aplikasi hanya membuka `https://wa.me/<nomor>` dengan intent implicit, sehingga pengguna bisa melihat chooser/browser. Sekarang `ContactUtils.startDirect()` menargetkan `com.whatsapp` terlebih dahulu, lalu `com.whatsapp.w4b` (WhatsApp Business), baru fallback ke browser jika keduanya tidak terpasang.
-
-Perilaku telepon tidak berubah: tetap `ACTION_DIAL` (membuka dialer tanpa langsung menelepon).
-
----
-
-## 10. Catatan Penting dan Keterbatasan
-
-1. **File PHP tidak ada di repository ini.** Siapkan sendiri di `htdocs/lostfound_api/` sesuai kontrak pada `tutroial.md`.
-2. **`BASE_URL` bersifat development.** Alamat IP PC bisa berubah; perbarui ketika WiFi/IP berubah.
-3. **HTTP plaintext diizinkan** lewat `android:usesCleartextTraffic="true"`. Untuk produksi, gunakan HTTPS.
-4. **Password dikirim apa adanya dari Android ke `register.php`/`login.php`.** Lakukan hashing/verifikasi di server; `PasswordUtils.java` belum terpakai.
-5. **Foto antarperangkat** hanya tampil bila `upload_foto.php` mengembalikan URL yang bisa diakses HP (bukan `localhost`).
-6. **Sesi berupa `user_id` lokal**, bukan token server. Jika akun dihapus di server, sesi lokal tidak otomatis valid.
-7. **PRD vs implementasi:** PRD menyebut SQLite lokal dan package `com.codeid.myapplication`; kode aktual memakai API dan `com.codeid.lostfoundkampus`.
-8. **Tanpa runtime permission:** foto memakai photo picker/`TakePicture`, dokumen privat aplikasi, dan intent dialer/WA.
-
----
-
-## 11. Ringkasan Singkat untuk Pengembang
+## 5. Struktur File Penting
 
 ```text
-Ui layer       : activities/ + fragments/ + adapters/
-Domain/model   : models/Report.java, models/User.java
-Data layer     : database/ReportRepository.java, UserRepository.java, utils/ApiClient.java
-Session        : utils/SessionManager.java
-Media          : utils/ImageUtils.java + res/xml/file_paths.xml
-Contact        : utils/ContactUtils.java
-Validation     : utils/ValidationUtils.java
-Config         : AndroidManifest.xml, build.gradle.kts, gradle/libs.versions.toml
-Backend        : PHP + MySQL di XAMPP (di luar repository)
+app/src/main/java/com/codeid/lostfoundkampus/
+├── LostFoundApp.java                 # init SupabaseClient
+├── activities/
+│   ├── SplashActivity.java           # cek sesi -> Main/Login
+│   ├── LoginActivity.java            # login + link ke Register
+│   ├── RegisterActivity.java         # validasi + daftar + kembali ke Login
+│   ├── MainActivity.java             # BottomNavigation + host Fragment
+│   ├── AddEditReportActivity.java    # form tambah/edit + kamera/galeri
+│   ├── DetailReportActivity.java     # detail + kontak + aksi pemilik
+│   └── SearchActivity.java           # cari + debounce + filter chip
+├── fragments/
+│   ├── HomeFragment.java             # list semua laporan + filter tab
+│   ├── MyReportsFragment.java        # list laporan milik user
+│   └── InfoFragment.java             # profil + logout
+├── adapters/ReportAdapter.java       # RecyclerView laporan + thumbnail async
+├── database/
+│   ├── ReportRepository.java         # CRUD laporan via Supabase REST/RPC/Storage
+│   ├── UserRepository.java           # login/register via Supabase Auth
+│   └── DatabaseHelper.java           # LEGACY (SQLite, tidak dipakai)
+├── models/Report.java, User.java
+└── utils/
+    ├── SupabaseClient.java           # HTTP client Supabase + refresh token
+    ├── TokenStore.java               # simpan token terenkripsi (Keystore)
+    ├── SessionManager.java           # profil sesi lokal + status login
+    ├── SupabaseException.java        # error HTTP Supabase
+    ├── ImageUtils.java               # kompres, load lokal/Storage, hapus file
+    ├── ContactUtils.java             # dialer / WhatsApp
+    ├── DateUtils.java, ValidationUtils.java
+    ├── ApiClient.java, PasswordUtils.java  # LEGACY
 ```
 
-Untuk langkah instalasi lengkap, lihat `tutroial.md`.
+Resource utama: `res/layout/*` (activity/fragment/item), `res/menu/bottom_nav_menu.xml`, `res/xml/file_paths.xml` (FileProvider), `res/values/*`.
+
+---
+
+## 6. Model & Penyimpanan Sesi
+
+- `User`: `id` adalah UUID string (dari Supabase Auth), plus id kampus, nama, no HP, tanggal daftar.
+- `Report`: `id` int, `idPengguna` string UUID, jenis/status string konstanta, `fotoBarang` bisa path lokal (`/...`) atau path object di bucket Storage.
+- `SessionManager` (`lostfound_session_v2`): menyimpan profil user untuk UI.
+- `TokenStore` (`lostfound_token`): menyimpan `access_token`, `refresh_token`, `expires_at` secara terenkripsi.
+
+---
+
+## 7. Endpoint Supabase yang Dipakai
+
+| Operasi | Kode | Endpoint Supabase |
+| --- | --- | --- |
+| Register | `UserRepository.register()` | `POST /auth/v1/signup` |
+| Login | `UserRepository.login()` | `POST /auth/v1/token?grant_type=password` |
+| Ambil profil | `UserRepository.login()` | `GET /rest/v1/pengguna?select=*&id_pengguna=eq.<uid>` |
+| List/cari laporan | `ReportRepository.search()` | `POST /rest/v1/rpc/cari_laporan` |
+| Laporan saya | `ReportRepository.getByUser()` | `GET /rest/v1/laporan?...id_pengguna=eq.<uid>` |
+| Detail laporan | `ReportRepository.getById()` | `GET /rest/v1/laporan?...id_laporan=eq.<id>` |
+| Tambah laporan | `ReportRepository.insert()` | `POST /rest/v1/laporan` |
+| Update laporan | `ReportRepository.update()` | `PATCH /rest/v1/laporan?id_laporan=eq.<id>` |
+| Update status | `ReportRepository.updateStatus()` | `PATCH /rest/v1/laporan?id_laporan=eq.<id>` |
+| Hapus laporan | `ReportRepository.delete()` | `DELETE /rest/v1/laporan?id_laporan=eq.<id>` |
+| Upload foto | `ReportRepository.ensureUploaded()` | `POST /storage/v1/object/foto-barang/<uid>/<uuid>.jpg` |
+| Download foto | `ImageUtils.loadBitmap()` | `GET /storage/v1/object/authenticated/foto-barang/<path>` |
+| Hapus foto | `ReportRepository.deletePhoto()` | `DELETE /storage/v1/object/foto-barang/<path>` |
+| Refresh token | `SupabaseClient.refresh()` | `POST /auth/v1/token?grant_type=refresh_token` |
+| Logout server | `SupabaseClient.revoke()` | `POST /auth/v1/logout?scope=local` |
+
+---
+
+## 8. Catatan Penting
+
+1. **Konfigurasi wajib**: isi `SUPABASE_URL` dan `SUPABASE_PUBLISHABLE_KEY` di `local.properties`. Tanpa ini request akan gagal.
+2. **Domain alias auth**: `UserRepository.DOMAIN` masih placeholder (`mhs.domain-anda.id`) dan harus disesuaikan dengan konfigurasi project.
+3. **RLS/policy Supabase** harus mengizinkan operasi yang dipakai (select/insert/update/delete tabel `pengguna` & `laporan`, RPC `cari_laporan`, akses bucket `foto-barang`).
+4. **Jaringan di background thread**: Activity/Fragment memanggil repository lewat `ExecutorService` lalu update UI via `runOnUiThread()`/`Handler` (aman dari NetworkOnMainThread).
+5. **Sesi**: token disimpan terenkripsi; profil disimpan lokal. Jika token expired dan refresh gagal, user otomatis diarahkan ke login.
+6. **Foto**: file lokal hanya sementara; setelah upload sukses ke Storage, path lokal dihapus. Tampilan gambar mendukung path lokal dan path bucket.
+7. **Legacy**: `ApiClient.java` (basis URL XAMPP lama), `DatabaseHelper.java` (SQLite lama), `PasswordUtils.java` tidak dipakai alur aktif.
+8. **Izin**: hanya `INTERNET`. Kamera/galeri memakai Activity Result API; telepon/WA memakai intent implisit.

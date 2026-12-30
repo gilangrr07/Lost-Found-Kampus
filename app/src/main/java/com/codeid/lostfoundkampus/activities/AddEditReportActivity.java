@@ -109,7 +109,7 @@ public class AddEditReportActivity extends AppCompatActivity {
             Report r = repo.getById(editId);
             runOnUiThread(() -> {
                 if (r == null) { Toast.makeText(this, "Laporan tidak ditemukan", Toast.LENGTH_SHORT).show(); finish(); return; }
-                if (r.getIdPengguna() != session.getUserId()) { Toast.makeText(this, "Anda tidak berhak mengubah laporan ini", Toast.LENGTH_SHORT).show(); finish(); return; }
+                if (!r.getIdPengguna().equals(session.getUserId())) { Toast.makeText(this, "Anda tidak berhak mengubah laporan ini", Toast.LENGTH_SHORT).show(); finish(); return; }
                 existing = r;
                 oldPhotoPath = r.getFotoBarang();
                 currentPhotoPath = r.getFotoBarang();

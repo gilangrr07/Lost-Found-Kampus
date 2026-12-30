@@ -17,7 +17,7 @@ public class Report {
     private long tanggalLaporan;
     private String statusLaporan;
     private String fotoBarang;
-    private int idPengguna;
+    private String idPengguna;
 
     public Report() {}
 
@@ -41,6 +41,6 @@ public class Report {
     public void setStatusLaporan(String statusLaporan) { this.statusLaporan = statusLaporan; }
     public String getFotoBarang() { return fotoBarang; }
     public void setFotoBarang(String fotoBarang) { this.fotoBarang = fotoBarang; }
-    public int getIdPengguna() { return idPengguna; }
-    public void setIdPengguna(int idPengguna) { this.idPengguna = idPengguna; }
+    public String getIdPengguna() { return idPengguna; }
+    public void setIdPengguna(String idPengguna) { this.idPengguna = idPengguna; }
 }
